@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'feat/**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+      - name: Parse the worker PowerShell scripts
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          foreach ($f in Get-ChildItem scripts/*.ps1) {
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors) | Out-Null
+            if ($errors) { $errors | ForEach-Object { Write-Error "$($f.Name): $_" }; exit 1 }
+          }
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t claude-bridge-hub .
+      - name: Run the image and check health and auth
+        run: |
+          docker run -d --name hub -p 127.0.0.1:8787:8787 \
+            -e HUB_HUMAN_TOKEN=ci-human-token-0123456789abcdef \
+            -e HUB_BOT_TOKEN=ci-bot-token-0123456789abcdefgh \
+            -e HUB_WORKER_TOKEN=ci-worker-token-0123456789abcd \
+            claude-bridge-hub
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:8787/healthz && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/api/sessions)" = 401
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'authorization: Bearer ci-bot-token-0123456789abcdefgh' http://127.0.0.1:8787/api/sessions)" = 200
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8787/)" = 200
+      - if: always()
+        run: docker logs hub || true

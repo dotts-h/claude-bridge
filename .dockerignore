@@ -1,0 +1,8 @@
+node_modules
+dist
+data
+.env
+.env.*
+worker.config.json
+_report
+.git
