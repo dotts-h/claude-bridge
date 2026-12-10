@@ -120,6 +120,20 @@ describe('event log on disk', () => {
     expect(c.getSession(id).queue.map((m) => m.text)).toEqual(['kept', 'after the crash']);
   });
 
+  it('keeps a complete final event that lost only its newline', () => {
+    const dir = tempDir();
+    const a = new Bridge(new EventStore(dir));
+    const id = a.createSession({ cwd: '/r', mode: 'default', worker: 'w' }).id;
+    a.sendMessage(id, 'first', 'bot');
+    const file = path.join(dir, 'sessions', `${id}.jsonl`);
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace(/\n$/, ''));
+
+    const b = new Bridge(new EventStore(dir));
+    b.sendMessage(id, 'second', 'bot');
+    const c = new Bridge(new EventStore(dir));
+    expect(c.getSession(id).queue.map((m) => m.text)).toEqual(['first', 'second']);
+  });
+
   it('marks a running turn lost when the worker comes back without it', () => {
     const bridge = new Bridge(new EventStore(tempDir()));
     online(bridge);

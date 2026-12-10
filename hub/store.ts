@@ -23,13 +23,30 @@ export class EventStore {
   }
 }
 
+function parses(line: string): boolean {
+  try {
+    JSON.parse(line);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function repairTail(file: string, text: string): string {
+  if (text.length === 0 || text.endsWith('\n')) return text;
+  const keep = text.slice(0, text.lastIndexOf('\n') + 1);
+  if (parses(text.slice(keep.length))) {
+    fs.appendFileSync(file, '\n');
+    return `${text}\n`;
+  }
+  console.warn(`dropping a torn final line in ${path.basename(file)}`);
+  fs.truncateSync(file, Buffer.byteLength(keep));
+  return keep;
+}
+
 function readLog(file: string): BridgeEvent[] {
   const events: BridgeEvent[] = [];
-  const text = fs.readFileSync(file, 'utf8');
-  if (text.length > 0 && !text.endsWith('\n')) {
-    console.warn(`dropping a torn final line in ${path.basename(file)}`);
-    fs.truncateSync(file, Buffer.byteLength(text.slice(0, text.lastIndexOf('\n') + 1)));
-  }
+  const text = repairTail(file, fs.readFileSync(file, 'utf8'));
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     try {

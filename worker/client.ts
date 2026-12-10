@@ -55,6 +55,7 @@ export class WorkerClient {
   private connect(): void {
     const ws = new WebSocket(`${this.config.hubUrl.replace(/\/$/, '')}/worker`, {
       headers: { authorization: `Bearer ${this.token}` },
+      handshakeTimeout: 10_000,
     });
     this.ws = ws;
     let heartbeat: NodeJS.Timeout | undefined;
