@@ -22,7 +22,13 @@ const configSchema = z.object({
 });
 
 export function loadConfig(file: string): WorkerConfig {
-  const parsed = configSchema.safeParse(JSON.parse(fs.readFileSync(file, 'utf8')));
+  let raw: unknown;
+  try {
+    raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch (err) {
+    throw new Error(`cannot read ${file}: ${(err as Error).message}`);
+  }
+  const parsed = configSchema.safeParse(raw);
   if (!parsed.success) throw new Error(`invalid ${file}: ${parsed.error.message}`);
   const c = parsed.data;
   const allowedRoots = c.allowedRoots.flatMap((r) => {

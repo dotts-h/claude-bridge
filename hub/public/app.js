@@ -108,9 +108,11 @@ function render(e) {
       state.messageEls.set(e.messageId, node);
       return node;
     }
-    case 'message_started':
-      state.messageEls.get(e.messageId)?.classList.remove('queued');
-      return null;
+    case 'message_started': {
+      const node = state.messageEls.get(e.messageId);
+      node?.classList.remove('queued');
+      return node ?? null;
+    }
     case 'message_cancelled':
       state.messageEls.get(e.messageId)?.classList.add('cancelled');
       return null;

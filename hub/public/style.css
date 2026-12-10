@@ -1,5 +1,6 @@
 :root { --bg: #f6f6f4; --panel: #fff; --line: #e2e2dc; --muted: #6b6b66; --human: #e8f0fe; --bot: #fdf0e1; --claude: #fff; --accent: #c2410c; font-family: system-ui, sans-serif; font-size: 15px; }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; background: var(--bg); color: #1d1d1b; }
 h1 { font-size: 1.1rem; margin: 0; }
 h2 { font-size: .8rem; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 1.2rem 0 .4rem; }
