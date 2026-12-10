@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Claude Bridge</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <form id="login" hidden>
+    <h1>Claude Bridge</h1>
+    <label>Access token <input id="token" type="password" autocomplete="current-password" required></label>
+    <button>Open</button>
+  </form>
+
+  <div id="app" hidden>
+    <aside>
+      <header><h1>Claude Bridge</h1><button id="logout" class="link">Sign out</button></header>
+      <section>
+        <h2>New session</h2>
+        <form id="new-session">
+          <input id="new-cwd" list="roots" placeholder="Folder" required>
+          <datalist id="roots"></datalist>
+          <select id="new-mode"></select>
+          <input id="new-resume" placeholder="Resume Claude session id (optional)">
+          <button>Start</button>
+          <p id="new-error" class="error"></p>
+        </form>
+      </section>
+      <section>
+        <h2>Sessions</h2>
+        <ul id="sessions"></ul>
+      </section>
+      <p id="workers" class="muted"></p>
+    </aside>
+
+    <main>
+      <p id="empty" class="muted">Pick a session or start a new one.</p>
+      <div id="session" hidden>
+        <div class="bar">
+          <div>
+            <strong id="s-title"></strong>
+            <div class="muted small"><span id="s-cwd"></span> · <span id="s-claude"></span></div>
+          </div>
+          <span id="s-status" class="badge"></span>
+          <select id="s-mode" title="Permission mode for later turns"></select>
+          <button id="interrupt" class="danger">Interrupt</button>
+        </div>
+        <ol id="transcript"></ol>
+        <div id="permissions"></div>
+        <form id="composer">
+          <textarea id="message" rows="3" placeholder="Message Claude (Ctrl+Enter to send)" required></textarea>
+          <button>Send</button>
+        </form>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
