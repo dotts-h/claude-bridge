@@ -13,9 +13,15 @@ import { resolveAllowedCwd, type WorkerConfig } from './config.js';
 import type { TurnResult, TurnRunner } from './turn.js';
 
 type OutboxEntry = Extract<WorkerToHub, { type: 'event' }>;
-type ActiveTurn = { messageId: string; abort: AbortController; answers: Map<string, (allow: boolean) => void> };
+type ActiveTurn = {
+  messageId: string;
+  abort: AbortController;
+  answers: Map<string, (allow: boolean) => void>;
+  done: Promise<void>;
+};
 
 const MAX_BACKOFF_MS = 30_000;
+const HEARTBEAT_TIMEOUT_MS = 60_000;
 
 export class WorkerClient {
   private readonly epoch = randomUUID();
@@ -25,6 +31,7 @@ export class WorkerClient {
   private ws?: WebSocket;
   private stopped = false;
   private backoffMs = 1000;
+  private reconnectTimer?: NodeJS.Timeout;
 
   constructor(
     private readonly config: WorkerConfig,
@@ -40,12 +47,9 @@ export class WorkerClient {
 
   stop(): void {
     this.stopped = true;
+    clearTimeout(this.reconnectTimer);
     for (const t of this.turns.values()) t.abort.abort();
     this.ws?.close();
-  }
-
-  get idle(): boolean {
-    return this.turns.size === 0 && this.outbox.length === 0;
   }
 
   private connect(): void {
@@ -53,7 +57,14 @@ export class WorkerClient {
       headers: { authorization: `Bearer ${this.token}` },
     });
     this.ws = ws;
+    let heartbeat: NodeJS.Timeout | undefined;
+    const beat = () => {
+      clearTimeout(heartbeat);
+      heartbeat = setTimeout(() => ws.terminate(), HEARTBEAT_TIMEOUT_MS).unref();
+    };
+    ws.on('ping', beat);
     ws.on('open', () => {
+      beat();
       this.backoffMs = 1000;
       this.log(`connected to hub as ${this.config.workerId}`);
       const active = new Set([...[...this.turns.values()].map((t) => t.messageId), ...this.outbox.map((e) => e.messageId)]);
@@ -80,9 +91,10 @@ export class WorkerClient {
     });
     ws.on('error', (err) => this.log(`hub connection error: ${err.message}`));
     ws.on('close', () => {
+      clearTimeout(heartbeat);
       if (this.ws === ws) this.ws = undefined;
       if (this.stopped) return;
-      setTimeout(() => this.connect(), this.backoffMs).unref();
+      this.reconnectTimer = setTimeout(() => this.connect(), this.backoffMs);
       this.backoffMs = Math.min(this.backoffMs * 2, MAX_BACKOFF_MS);
     });
   }
@@ -98,7 +110,7 @@ export class WorkerClient {
         return;
       }
       case 'run':
-        if (!this.turns.has(cmd.sessionId)) void this.runTurn(cmd);
+        this.startTurn(cmd);
         return;
       case 'interrupt': {
         const t = this.turns.get(cmd.sessionId);
@@ -117,13 +129,21 @@ export class WorkerClient {
     this.send(entry);
   }
 
-  private async runTurn(cmd: RunCommand): Promise<void> {
-    const turn: ActiveTurn = { messageId: cmd.messageId, abort: new AbortController(), answers: new Map() };
+  private startTurn(cmd: RunCommand): void {
+    const stale = this.turns.get(cmd.sessionId);
+    if (stale?.messageId === cmd.messageId) return;
+    stale?.abort.abort();
+    const turn: ActiveTurn = { messageId: cmd.messageId, abort: new AbortController(), answers: new Map(), done: Promise.resolve() };
     this.turns.set(cmd.sessionId, turn);
+    turn.done = (stale?.done ?? Promise.resolve()).then(() => this.runTurn(cmd, turn));
+  }
+
+  private async runTurn(cmd: RunCommand, turn: ActiveTurn): Promise<void> {
     const emit = (body: WorkerEventBody) => this.emit(cmd.sessionId, cmd.messageId, body);
     this.log(`turn ${cmd.messageId} started in ${cmd.cwd} (${cmd.mode})`);
     let result: TurnResult;
     try {
+      if (turn.abort.signal.aborted) throw new Error('interrupted before start');
       if (modeRank(cmd.mode) > modeRank(this.config.maxMode)) {
         throw new Error(`permission mode ${cmd.mode} is above this worker's maxMode ${this.config.maxMode}`);
       }
@@ -140,7 +160,7 @@ export class WorkerClient {
         ? { outcome: 'interrupted' }
         : { outcome: 'error', detail: err instanceof Error ? err.message : String(err) };
     } finally {
-      this.turns.delete(cmd.sessionId);
+      if (this.turns.get(cmd.sessionId) === turn) this.turns.delete(cmd.sessionId);
     }
     this.log(`turn ${cmd.messageId} ended: ${result.outcome}${result.detail ? ` (${result.detail})` : ''}`);
     emit({ type: 'turn_ended', messageId: cmd.messageId, ...result });

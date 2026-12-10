@@ -66,7 +66,7 @@ Hub to worker: `run`, `interrupt { sessionId, messageId }`, `permission { sessio
 
 Delivery is at least once with deduplication. The worker numbers every event with `n` and keeps it in an outbox until the hub acks it. On reconnect it sends `hello` first, then replays the outbox. `hello.active` lists the turns that are running or still have unacked events, so the hub does not declare a turn lost when its final events are still in the outbox. The hub drops an event whose `n` it has seen for the same `epoch`, and drops any event whose `messageId` is not the session's running turn.
 
-On `hello` the hub reconciles. A running turn the worker does not list ends as `error` ("worker lost the turn"). A turn the worker lists but the hub no longer considers running gets an `interrupt`. Permission answers for a listed turn are sent again. The hub pings every 20 seconds and drops a worker that misses a pong.
+On `hello` the hub reconciles. A running turn the worker does not list ends as `error` ("worker lost the turn"). A turn the worker lists but the hub no longer considers running gets an `interrupt`. Permission answers for a listed turn are sent again. The hub pings every 20 seconds and drops a worker that misses a pong. The worker drops a connection that has carried no ping for 60 seconds and reconnects. A `run` for a session whose previous turn the worker still holds aborts that turn first, then runs.
 
 ## API
 
@@ -79,8 +79,8 @@ REST and MCP both call one `Bridge` service object, so they cannot drift. The UI
 ## Safety
 
 - The worker exits at start if `ANTHROPIC_API_KEY` is set, in any letter case, even empty. It removes that key and its own tokens from the environment Claude sees.
-- The worker resolves every `cwd` with `realpath` and rejects it unless `path.relative` puts it inside an allowed root and outside every denied root. A prefix match would let `C:\work` admit `C:\work-secret`.
-- The worker rejects a turn whose mode is above `maxMode`. The hub learns `maxMode` from `hello` and rejects such sessions up front.
+- The worker resolves every `cwd` with `realpath` and rejects it unless `path.relative` puts it inside an allowed root, and neither inside nor above a denied root. A prefix match would let `C:\work` admit `C:\work-secret`.
+- The worker rejects a turn whose mode is above `maxMode`, ranking `plan < default < acceptEdits < bypassPermissions`. The hub learns `maxMode` from `hello` and rejects such sessions up front.
 - Text fields and tool inputs are clipped at 16,000 characters per event.
 - The hub binds `127.0.0.1` by default. On the NAS it sits behind `tailscale serve` or Traefik restricted to the tailnet.
 

@@ -56,8 +56,10 @@ function isInside(root: string, target: string): boolean {
 export function resolveAllowedCwd(cwd: string, config: Pick<WorkerConfig, 'allowedRoots' | 'deniedRoots'>): string {
   const real = realOrUndefined(cwd);
   if (!real) throw new Error(`folder does not exist: ${cwd}`);
-  if (config.deniedRoots.some((d) => isInside(d, real))) throw new Error(`folder is on the deny list: ${cwd}`);
   if (!config.allowedRoots.some((r) => isInside(r, real))) throw new Error(`folder is outside the allowed roots: ${cwd}`);
+  if (config.deniedRoots.some((d) => isInside(d, real) || isInside(real, d))) {
+    throw new Error(`folder is on, or contains a folder on, the deny list: ${cwd}`);
+  }
   return real;
 }
 

@@ -20,6 +20,7 @@ export const claudeRunner: TurnRunner = async ({ cmd, cwd, emit, askPermission, 
     options: {
       cwd,
       permissionMode: cmd.mode,
+      allowDangerouslySkipPermissions: cmd.mode === 'bypassPermissions',
       resume: cmd.resume,
       abortController: hardStop,
       env: childEnv(process.env),
@@ -43,7 +44,7 @@ export const claudeRunner: TurnRunner = async ({ cmd, cwd, emit, askPermission, 
     for await (const m of q) {
       if (m.type === 'result') {
         if (signal.aborted) return { outcome: 'interrupted' };
-        if (m.subtype === 'success') return { outcome: 'success' };
+        if (m.subtype === 'success') return m.is_error ? { outcome: 'error', detail: clip(m.result, 2000) } : { outcome: 'success' };
         return { outcome: 'error', detail: m.errors.join('; ') || m.subtype };
       }
       for (const body of toEvents(m)) emit(body);

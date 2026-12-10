@@ -25,7 +25,12 @@ export class EventStore {
 
 function readLog(file: string): BridgeEvent[] {
   const events: BridgeEvent[] = [];
-  for (const line of fs.readFileSync(file, 'utf8').split('\n')) {
+  const text = fs.readFileSync(file, 'utf8');
+  if (text.length > 0 && !text.endsWith('\n')) {
+    console.warn(`dropping a torn final line in ${path.basename(file)}`);
+    fs.truncateSync(file, Buffer.byteLength(text.slice(0, text.lastIndexOf('\n') + 1)));
+  }
+  for (const line of text.split('\n')) {
     if (!line.trim()) continue;
     try {
       events.push(JSON.parse(line) as BridgeEvent);

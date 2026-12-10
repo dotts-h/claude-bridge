@@ -24,7 +24,7 @@ export class BridgeError extends Error {
 
 export type WorkerInfo = { workerId: string; roots: string[]; maxMode: PermissionMode };
 
-type WorkerLink = WorkerInfo & { epoch: string; lastN: number; send: (cmd: HubToWorker) => void };
+type WorkerLink = WorkerInfo & { epoch: string; send: (cmd: HubToWorker) => void };
 
 export type SessionSummary = {
   id: string;
@@ -50,6 +50,7 @@ export class Bridge {
   private readonly logs = new Map<string, BridgeEvent[]>();
   private readonly waiters = new Map<string, Set<() => void>>();
   private readonly workers = new Map<string, WorkerLink>();
+  private readonly lastEventN = new Map<string, number>();
 
   constructor(private readonly store: EventStore) {
     for (const events of store.loadAll()) {
@@ -169,16 +170,15 @@ export class Bridge {
     return {
       onMessage: (msg) => {
         if (msg.type === 'hello') {
-          link = { workerId: msg.workerId, roots: msg.roots, maxMode: msg.maxMode, epoch: msg.epoch, lastN: 0, send };
-          const previous = this.workers.get(msg.workerId);
-          if (previous?.epoch === msg.epoch) link.lastN = previous.lastN;
+          link = { workerId: msg.workerId, roots: msg.roots, maxMode: msg.maxMode, epoch: msg.epoch, send };
           this.workers.set(msg.workerId, link);
           this.reconcile(link, new Set(msg.active));
           return;
         }
         if (!link) return;
-        if (msg.n > link.lastN) {
-          link.lastN = msg.n;
+        const key = `${link.workerId}:${link.epoch}`;
+        if (msg.n > (this.lastEventN.get(key) ?? 0)) {
+          this.lastEventN.set(key, msg.n);
           this.acceptWorkerEvent(msg.sessionId, msg.messageId, msg.body);
         }
         send({ type: 'ack', n: msg.n });

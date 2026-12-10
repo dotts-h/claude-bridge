@@ -13,7 +13,7 @@ Only one message runs at a time. A message that arrives while Claude is busy wai
 
 - Three tokens. The browser uses `HUB_HUMAN_TOKEN`, the bot uses `HUB_BOT_TOKEN`, and the worker uses the worker token. The hub decides who sent a message from the token, so the bot cannot post as the human.
 - The worker refuses to start if `ANTHROPIC_API_KEY` is set. Claude runs on the logged-in subscription only, and the worker removes its own tokens from the environment Claude sees.
-- The worker runs Claude only in folders under `allowedRoots` and outside `deniedRoots`, after resolving symlinks and junctions. The working folder is where Claude starts, not a sandbox: in `acceptEdits` mode Claude can still ask to run shell commands, which you approve or deny.
+- The worker runs Claude only in folders under `allowedRoots` that are neither inside nor above a folder in `deniedRoots`, after resolving symlinks and junctions. The working folder is where Claude starts, not a sandbox: in `acceptEdits` mode Claude can still ask to run shell commands, which you approve or deny.
 - The worker caps the permission mode at `maxMode` (default `acceptEdits`). The hub and the worker both reject a session that asks for more.
 - The hub listens on `127.0.0.1` outside Docker. In Docker, the compose file publishes the port on `127.0.0.1` only, and Tailscale exposes it to the tailnet. Never use Tailscale Funnel or a public port for the hub.
 
@@ -89,7 +89,7 @@ Every request needs `Authorization: Bearer <token>`. A missing or wrong token ge
 | `POST /api/sessions/:id/mode` | `{ "mode" }` | Applies from the next turn |
 | `GET /api/workers` | | Connected workers with their allowed roots and `maxMode` |
 
-Modes are `default`, `acceptEdits`, `plan`, and `bypassPermissions`.
+Modes, from most to least restricted, are `plan`, `default`, `acceptEdits`, and `bypassPermissions`.
 
 Event types, in the order a turn produces them: `message_queued`, `message_started`, `claude_session`, `assistant_text`, `tool_use`, `permission_requested`, `permission_resolved`, `tool_result`, `turn_ended`. `turn_ended.outcome` is `success`, `error`, or `interrupted`. Sessions also log `session_created`, `message_cancelled`, `mode_changed`, and `interrupt_requested`.
 

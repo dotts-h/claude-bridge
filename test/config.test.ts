@@ -12,8 +12,7 @@ describe('folder allowlist', () => {
   for (const d of [root, sibling, denied, path.join(root, 'repo')]) fs.mkdirSync(d, { recursive: true });
   const config = { allowedRoots: [root], deniedRoots: [denied] };
 
-  it('allows the root and folders inside it', () => {
-    expect(resolveAllowedCwd(root, config)).toBe(root);
+  it('allows folders inside the root', () => {
     expect(resolveAllowedCwd(path.join(root, 'repo'), config)).toBe(path.join(root, 'repo'));
   });
 
@@ -25,6 +24,10 @@ describe('folder allowlist', () => {
     expect(() => resolveAllowedCwd(path.join(root, '..'), config)).toThrow(/outside/);
     expect(() => resolveAllowedCwd(path.join(denied), config)).toThrow(/deny list/);
     expect(() => resolveAllowedCwd(path.join(root, 'nope'), config)).toThrow(/does not exist/);
+  });
+
+  it('rejects a folder that contains a denied folder', () => {
+    expect(() => resolveAllowedCwd(root, config)).toThrow(/deny list/);
   });
 });
 

@@ -6,8 +6,10 @@ export type Author = (typeof AUTHORS)[number];
 export const MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions'] as const;
 export type PermissionMode = (typeof MODES)[number];
 
+const MODE_RANK: Record<PermissionMode, number> = { plan: 0, default: 1, acceptEdits: 2, bypassPermissions: 3 };
+
 export function modeRank(mode: PermissionMode): number {
-  return MODES.indexOf(mode);
+  return MODE_RANK[mode];
 }
 
 export type TurnOutcome = 'success' | 'error' | 'interrupted';

@@ -53,6 +53,27 @@ describe('bridge queue', () => {
     expect(bridge.getSession(id).queue).toHaveLength(1);
   });
 
+  it('ranks plan below default so a capped worker still accepts it', () => {
+    const bridge = new Bridge(new EventStore(tempDir()));
+    online(bridge);
+    expect(bridge.createSession({ cwd: '/r', mode: 'plan' }).mode).toBe('plan');
+    expect(() => bridge.createSession({ cwd: '/r', mode: 'bypassPermissions' })).toThrow(/up to acceptEdits/);
+  });
+
+  it('drops an event replayed after a reconnect with the same epoch', () => {
+    const bridge = new Bridge(new EventStore(tempDir()));
+    const first = online(bridge);
+    const id = bridge.createSession({ cwd: '/r', mode: 'default' }).id;
+    const { messageId } = bridge.sendMessage(id, 'hi', 'bot');
+    const text = { type: 'event' as const, n: 1, sessionId: id, messageId, body: { type: 'assistant_text' as const, text: 'once' } };
+    first.link.onMessage(text);
+    first.link.onClose();
+    const second = bridge.connectWorker(() => {});
+    second.onMessage({ type: 'hello', workerId: 'w', epoch: 'e1', active: [messageId], roots: ['/r'], maxMode: 'acceptEdits' });
+    second.onMessage(text);
+    expect(bridge.getSession(id).lastSeq).toBe(4);
+  });
+
   it('ignores worker events for a turn that is not running and drops duplicates by n', () => {
     const bridge = new Bridge(new EventStore(tempDir()));
     const { link } = online(bridge);
@@ -93,6 +114,10 @@ describe('event log on disk', () => {
     const b = new Bridge(new EventStore(dir));
     expect(b.getSession(id).queue.map((m) => m.text)).toEqual(['kept']);
     expect((await b.events(id, 0, 0)).map((e) => e.seq)).toEqual([1, 2]);
+
+    b.sendMessage(id, 'after the crash', 'bot');
+    const c = new Bridge(new EventStore(dir));
+    expect(c.getSession(id).queue.map((m) => m.text)).toEqual(['kept', 'after the crash']);
   });
 
   it('marks a running turn lost when the worker comes back without it', () => {

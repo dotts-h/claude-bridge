@@ -2,12 +2,12 @@
   "hubUrl": "wss://bridge.your-tailnet.ts.net",
   "workerId": "my-pc",
   "allowedRoots": [
-    "C:\Users\<you>\claude-bridge-scratch",
-    "C:\Users\<you>\code\some-repo"
+    "C:/Users/<you>/claude-bridge-scratch",
+    "C:/Users/<you>/code/some-repo"
   ],
   "deniedRoots": [
-    "C:\Program Files (x86)\World of Warcraft",
-    "C:\Users\<you>\World of Warcraft"
+    "C:/Program Files (x86)/World of Warcraft",
+    "C:/Users/<you>/World of Warcraft"
   ],
   "maxMode": "acceptEdits",
   "permissionTimeoutSec": 600
