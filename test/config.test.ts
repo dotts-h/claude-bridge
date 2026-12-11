@@ -1,7 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { assertNoApiKey, childEnv, resolveAllowedCwd } from '../worker/config.js';
+import { policyViolation } from '../shared/domain.js';
+import { assertNoApiKey, childEnv, loadConfig, resolveAllowedCwd, workerCaps } from '../worker/config.js';
 import { tempDir } from './helpers.js';
 
 describe('folder allowlist', () => {
@@ -40,5 +41,15 @@ describe('API key guard', () => {
 
   it('keeps tokens and the API key out of the environment Claude sees', () => {
     expect(childEnv({ PATH: '/bin', WORKER_TOKEN: 't', HUB_BOT_TOKEN: 't', Anthropic_Api_Key: 'k' })).toEqual({ PATH: '/bin' });
+  });
+});
+
+describe('worker config', () => {
+  it('accepts * as a cap that covers every tool rule', () => {
+    const file = path.join(tempDir(), 'worker.config.json');
+    fs.writeFileSync(file, JSON.stringify({ hubUrl: 'ws://x', workerId: 'w', allowedRoots: [tempDir()], maxAllowedTools: ['*'] }));
+    const config = loadConfig(file);
+    expect(config.maxAllowedTools).toEqual(['*']);
+    expect(policyViolation({ mode: 'dontAsk', allowedTools: ['Bash(rm:*)', 'mcp__x__y'], disallowedTools: [] }, workerCaps(config))).toBeUndefined();
   });
 });

@@ -3,13 +3,13 @@ import WebSocket from 'ws';
 import {
   clipJson,
   hubToWorkerSchema,
-  modeRank,
+  policyViolation,
   type HubToWorker,
   type RunCommand,
   type WorkerEventBody,
   type WorkerToHub,
 } from '../shared/domain.js';
-import { resolveAllowedCwd, type WorkerConfig } from './config.js';
+import { resolveAllowedCwd, workerCaps, type WorkerConfig } from './config.js';
 import type { TurnResult, TurnRunner } from './turn.js';
 
 type OutboxEntry = Extract<WorkerToHub, { type: 'event' }>;
@@ -75,7 +75,7 @@ export class WorkerClient {
         epoch: this.epoch,
         active: [...active],
         roots: this.config.allowedRoots,
-        maxMode: this.config.maxMode,
+        ...workerCaps(this.config),
       });
       for (const e of this.outbox) this.send(e);
     });
@@ -141,20 +141,29 @@ export class WorkerClient {
 
   private async runTurn(cmd: RunCommand, turn: ActiveTurn): Promise<void> {
     const emit = (body: WorkerEventBody) => this.emit(cmd.sessionId, cmd.messageId, body);
-    this.log(`turn ${cmd.messageId} started in ${cmd.cwd} (${cmd.mode})`);
+    this.log(`turn ${cmd.messageId} started in ${cmd.cwd} (${cmd.mode}${cmd.model ? `, ${cmd.model}` : ''})`);
     let result: TurnResult;
     try {
       if (turn.abort.signal.aborted) throw new Error('interrupted before start');
-      if (modeRank(cmd.mode) > modeRank(this.config.maxMode)) {
-        throw new Error(`permission mode ${cmd.mode} is above this worker's maxMode ${this.config.maxMode}`);
-      }
+      const problem = policyViolation(cmd, workerCaps(this.config));
+      if (problem) throw new Error(problem);
       const cwd = resolveAllowedCwd(cmd.cwd, this.config);
       result = await this.runner({
-        cmd,
+        cmd: {
+          ...cmd,
+          model: cmd.model ?? this.config.allowedModels?.[0],
+          disallowedTools: [...new Set([...cmd.disallowedTools, ...this.config.disallowedTools])],
+        },
         cwd,
+        deniedRoots: this.config.deniedRoots,
         emit,
+        log: this.log,
         signal: turn.abort.signal,
-        askPermission: (toolName, input) => this.askPermission(turn, emit, toolName, input),
+        askPermission: (toolName, input) => {
+          if (cmd.mode !== 'dontAsk') return this.askPermission(turn, emit, toolName, input);
+          this.log(`denied ${toolName}: not pre-approved and the session is in dontAsk mode`);
+          return Promise.resolve(false);
+        },
       });
     } catch (err) {
       result = turn.abort.signal.aborted

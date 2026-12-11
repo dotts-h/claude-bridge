@@ -10,5 +10,15 @@
     "C:/Users/<you>/World of Warcraft"
   ],
   "maxMode": "acceptEdits",
+  "allowedModels": [
+    "opus",
+    "sonnet"
+  ],
+  "maxAllowedTools": [
+    "Read",
+    "Glob",
+    "Grep"
+  ],
+  "disallowedTools": [],
   "permissionTimeoutSec": 600
 }

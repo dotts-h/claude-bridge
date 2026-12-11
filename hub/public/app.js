@@ -1,6 +1,6 @@
 'use strict';
 
-const MODES = ['default', 'acceptEdits', 'plan', 'bypassPermissions'];
+const MODES = ['default', 'acceptEdits', 'plan', 'dontAsk', 'bypassPermissions'];
 const AUTHOR_LABEL = { human: 'Human', bot: 'Bot' };
 const $ = (id) => document.getElementById(id);
 
@@ -65,11 +65,13 @@ async function refreshSnapshot() {
   const s = await api('GET', `/api/sessions/${state.current}`);
   $('s-title').textContent = s.title || 'New session';
   $('s-cwd').textContent = s.cwd;
-  $('s-claude').textContent = s.claudeSessionId ? `Claude session ${s.claudeSessionId}` : 'no Claude session yet';
+  $('s-claude').textContent = s.claudeSessionId
+    ? `Claude session ${s.claudeSessionId}${s.reportedModel ? ` on ${s.reportedModel}` : ''}`
+    : 'no Claude session yet';
   $('s-status').textContent = s.workerOnline ? s.status : `${s.status}, worker offline`;
   $('s-status').className = `badge ${s.status}`;
   $('s-mode').value = s.mode;
-  $('interrupt').disabled = s.status !== 'running' && s.queued === 0;
+  $('interrupt').disabled = s.status === 'idle';
   const queued = new Set(s.queue.map((m) => m.messageId));
   for (const [id, node] of state.messageEls) node.classList.toggle('queued', queued.has(id));
   $('permissions').replaceChildren(
@@ -97,7 +99,9 @@ function note(text, cls = '') {
 function render(e) {
   switch (e.type) {
     case 'session_created':
-      return note(`Session started in ${e.cwd} (${e.mode})${e.resume ? `, resuming ${e.resume}` : ''}`);
+      return note(
+        `Session started in ${e.cwd} (${e.mode}${e.model ? `, ${e.model}` : ''})${e.allowedTools?.length ? `, pre-approved ${e.allowedTools.join(', ')}` : ''}${e.resume ? `, resuming ${e.resume}` : ''}`,
+      );
     case 'message_queued': {
       const node = el(
         'li',

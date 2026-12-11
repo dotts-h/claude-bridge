@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
-import { MODES, type PermissionMode } from '../shared/domain.js';
+import { MODES, PROTOCOL_VERSION, TOOL_RULE, type PermissionMode, type WorkerCaps } from '../shared/domain.js';
 
 export type WorkerConfig = {
   hubUrl: string;
@@ -10,7 +10,14 @@ export type WorkerConfig = {
   deniedRoots: string[];
   maxMode: PermissionMode;
   permissionTimeoutSec: number;
+  allowedModels?: string[];
+  maxAllowedTools: string[];
+  disallowedTools: string[];
 };
+
+export function workerCaps(c: WorkerConfig): WorkerCaps {
+  return { maxMode: c.maxMode, models: c.allowedModels, maxAllowedTools: c.maxAllowedTools, protocol: PROTOCOL_VERSION };
+}
 
 const configSchema = z.object({
   hubUrl: z.string().regex(/^wss?:\/\//, 'hubUrl must start with ws:// or wss://'),
@@ -19,6 +26,9 @@ const configSchema = z.object({
   deniedRoots: z.array(z.string()).default([]),
   maxMode: z.enum(MODES).default('acceptEdits'),
   permissionTimeoutSec: z.number().int().positive().default(600),
+  allowedModels: z.array(z.string().min(1)).optional(),
+  maxAllowedTools: z.array(z.union([z.literal('*'), z.string().regex(TOOL_RULE)])).default([]),
+  disallowedTools: z.array(z.string().regex(TOOL_RULE)).default([]),
 });
 
 export function loadConfig(file: string): WorkerConfig {
