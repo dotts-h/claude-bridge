@@ -9,7 +9,7 @@ import { tempDir } from './helpers.js';
 function online(bridge: Bridge) {
   const sent: HubToWorker[] = [];
   const link = bridge.connectWorker((cmd) => sent.push(cmd));
-  link.onMessage({ type: 'hello', workerId: 'w', epoch: 'e1', active: [], roots: ['/r'], maxMode: 'acceptEdits' });
+  link.onMessage({ type: 'hello', workerId: 'w', epoch: 'e1', active: [], roots: ['/r'], maxMode: 'acceptEdits', maxAllowedTools: [], protocol: 2 });
   return { sent, link };
 }
 
@@ -69,7 +69,7 @@ describe('bridge queue', () => {
     first.link.onMessage(text);
     first.link.onClose();
     const second = bridge.connectWorker(() => {});
-    second.onMessage({ type: 'hello', workerId: 'w', epoch: 'e1', active: [messageId], roots: ['/r'], maxMode: 'acceptEdits' });
+    second.onMessage({ type: 'hello', workerId: 'w', epoch: 'e1', active: [messageId], roots: ['/r'], maxMode: 'acceptEdits', maxAllowedTools: [], protocol: 2 });
     second.onMessage(text);
     expect(bridge.getSession(id).lastSeq).toBe(4);
   });
@@ -87,6 +87,38 @@ describe('bridge queue', () => {
   });
 });
 
+describe('worker protocol', () => {
+  it('refuses new session features on a worker that predates them, at create and at dispatch', () => {
+    const bridge = new Bridge(new EventStore(tempDir()));
+    const id = bridge.createSession({ cwd: '/r', mode: 'dontAsk', worker: 'w' }).id;
+    const sent: HubToWorker[] = [];
+    bridge.connectWorker((cmd) => sent.push(cmd)).onMessage({
+      type: 'hello',
+      workerId: 'w',
+      epoch: 'e1',
+      active: [],
+      roots: ['/r'],
+      maxMode: 'acceptEdits',
+      maxAllowedTools: [],
+      protocol: 1,
+    });
+    expect(() => bridge.createSession({ cwd: '/r', mode: 'default', model: 'opus' })).toThrow(/too old/);
+    expect(bridge.createSession({ cwd: '/r', mode: 'default' }).mode).toBe('default');
+    bridge.sendMessage(id, 'hi', 'bot');
+    expect(sent.some((c) => c.type === 'run')).toBe(false);
+    expect(bridge.getSession(id).lastTurn).toMatchObject({ outcome: 'error', detail: expect.stringMatching(/too old/) });
+  });
+
+  it('caps a mode change by the same policy as session creation', () => {
+    const bridge = new Bridge(new EventStore(tempDir()));
+    online(bridge);
+    const id = bridge.createSession({ cwd: '/r', mode: 'default' }).id;
+    expect(() => bridge.setMode(id, 'bypassPermissions', 'bot')).toThrow(/up to acceptEdits/);
+    bridge.setMode(id, 'dontAsk', 'bot');
+    expect(bridge.getSession(id).mode).toBe('dontAsk');
+  });
+});
+
 describe('event log on disk', () => {
   it('restores sessions, queue and claude session id after a restart', () => {
     const dir = tempDir();
@@ -101,7 +133,7 @@ describe('event log on disk', () => {
     const s = b.getSession(id);
     expect(s.mode).toBe('acceptEdits');
     expect(s.claudeSessionId).toBe('cs-1');
-    expect(s.turn).toEqual({ kind: 'running', messageId });
+    expect(s.turn).toMatchObject({ kind: 'running', messageId });
     expect(s.queue.map((m) => [m.author, m.text])).toEqual([['bot', 'second']]);
   });
 
@@ -140,7 +172,7 @@ describe('event log on disk', () => {
     const id = bridge.createSession({ cwd: '/r', mode: 'default' }).id;
     bridge.sendMessage(id, 'hi', 'bot');
     const restarted = bridge.connectWorker(() => {});
-    restarted.onMessage({ type: 'hello', workerId: 'w', epoch: 'e2', active: [], roots: [], maxMode: 'acceptEdits' });
+    restarted.onMessage({ type: 'hello', workerId: 'w', epoch: 'e2', active: [], roots: [], maxMode: 'acceptEdits', maxAllowedTools: [], protocol: 2 });
     expect(bridge.getSession(id).turn).toEqual({ kind: 'idle' });
   });
 });

@@ -12,7 +12,8 @@
     "lint": "eslint . && tsc --noEmit",
     "test": "vitest run",
     "hub": "node dist/hub/main.js",
-    "worker": "node dist/worker/main.js"
+    "worker": "node dist/worker/main.js",
+    "pretest": "npm run build"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

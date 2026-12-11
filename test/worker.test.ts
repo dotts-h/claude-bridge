@@ -43,7 +43,7 @@ it('stops a stale turn and runs the new one when the hub sends a run for a busy 
   cleanup.push(() => worker.stop());
   const ws = await hub.socket;
   const send = (cmd: HubToWorker) => ws.send(JSON.stringify(cmd));
-  const run = { type: 'run' as const, sessionId: 's1', cwd: root, mode: 'default' as const };
+  const run = { type: 'run' as const, sessionId: 's1', cwd: root, mode: 'default' as const, allowedTools: [], disallowedTools: [] };
 
   send({ ...run, messageId: 'm1', text: 'hang' });
   send({ ...run, messageId: 'm2', text: 'next' });

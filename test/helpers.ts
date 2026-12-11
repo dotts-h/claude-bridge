@@ -4,10 +4,11 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { BridgeEvent } from '../shared/domain.js';
-import { Bridge } from '../hub/bridge.js';
+import { Bridge, type BridgeOptions } from '../hub/bridge.js';
 import { createHubServer } from '../hub/server.js';
 import { EventStore } from '../hub/store.js';
 import { WorkerClient } from '../worker/client.js';
+import type { WorkerConfig } from '../worker/config.js';
 import type { TurnRunner } from '../worker/turn.js';
 
 export const HUMAN = 'human-token-0123456789abcdef';
@@ -18,13 +19,14 @@ export function tempDir(): string {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'bridge-test-'));
 }
 
-export async function startHub(dataDir = tempDir()) {
+export async function startHub(dataDir = tempDir(), options: BridgeOptions = {}, keepaliveMs?: number) {
   const server = createHubServer({
-    bridge: new Bridge(new EventStore(dataDir)),
+    bridge: new Bridge(new EventStore(dataDir), options),
     humanToken: HUMAN,
     botToken: BOT,
     workerToken: WORKER,
     publicDir: fileURLToPath(new URL('../hub/public', import.meta.url)),
+    keepaliveMs,
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const port = (server.address() as AddressInfo).port;
@@ -63,15 +65,18 @@ export async function eventsUntil(
   return events;
 }
 
-export function startWorker(wsUrl: string, root: string, runner: TurnRunner, extra: { deniedRoots?: string[] } = {}) {
+export function startWorker(wsUrl: string, root: string, runner: TurnRunner, extra: Partial<WorkerConfig> = {}) {
   const client = new WorkerClient(
     {
       hubUrl: wsUrl,
       workerId: 'test-worker',
-      allowedRoots: [fs.realpathSync.native(root)],
-      deniedRoots: (extra.deniedRoots ?? []).map((d) => fs.realpathSync.native(d)),
       maxMode: 'acceptEdits',
       permissionTimeoutSec: 600,
+      maxAllowedTools: [],
+      disallowedTools: [],
+      ...extra,
+      allowedRoots: [fs.realpathSync.native(root)],
+      deniedRoots: (extra.deniedRoots ?? []).map((d) => fs.realpathSync.native(d)),
     },
     WORKER,
     runner,

@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { z } from 'zod';
-import { MODES, type Author } from '../shared/domain.js';
+import { MODES, WAIT_UNTIL, modelInput, toolRulesInput, type Author } from '../shared/domain.js';
 import { BridgeError, type Bridge } from './bridge.js';
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
@@ -29,8 +29,17 @@ function buildServer(bridge: Bridge, author: Author): McpServer {
   server.registerTool(
     'create_session',
     {
-      description: 'Start a Claude Code session in a folder the worker allows.',
-      inputSchema: { cwd: z.string(), mode: mode.default('default'), resume: z.string().optional(), worker: z.string().optional() },
+      description:
+        'Start a Claude Code session in a folder the worker allows. model picks the Claude model. allowedTools pre-approves tool rules such as Read or Bash(npm test:*); with mode dontAsk every other tool is denied instead of waiting for a person. disallowedTools removes tools. The worker caps all of these.',
+      inputSchema: {
+        cwd: z.string(),
+        mode: mode.default('default'),
+        resume: z.string().optional(),
+        worker: z.string().optional(),
+        model: modelInput.optional(),
+        allowedTools: toolRulesInput,
+        disallowedTools: toolRulesInput,
+      },
     },
     (a) => run(() => bridge.createSession(a)),
   );
@@ -48,7 +57,21 @@ function buildServer(bridge: Bridge, author: Author): McpServer {
       description: 'Read transcript events with seq greater than "after". Waits up to waitSeconds for new ones.',
       inputSchema: { sessionId: z.string(), after: z.number().int().default(0), waitSeconds: z.number().min(0).max(25).default(20) },
     },
-    (a) => run(() => bridge.events(a.sessionId, a.after, a.waitSeconds * 1000)),
+    (a, extra) => run(() => bridge.events(a.sessionId, a.after, a.waitSeconds * 1000, undefined, extra.signal)),
+  );
+  server.registerTool(
+    'wait_idle',
+    {
+      description:
+        'Wait until the session has no running turn and an empty queue (until=idle), or also stop when it needs a person: a pending permission request or the worker offline (until=attention). Pass messageId to wait for that message to finish. Returns the session with reached=false on timeout; call again to keep waiting.',
+      inputSchema: {
+        sessionId: z.string(),
+        until: z.enum(WAIT_UNTIL).default('idle'),
+        messageId: z.string().optional(),
+        timeoutSeconds: z.number().min(0).max(600).default(50),
+      },
+    },
+    (a, extra) => run(() => bridge.wait(a.sessionId, a.until, a.timeoutSeconds * 1000, a.messageId, extra.signal)),
   );
   server.registerTool(
     'interrupt',

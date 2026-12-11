@@ -4,7 +4,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { z } from 'zod';
-import { AUTHORS, MODES, workerToHubSchema, type Author, type HubToWorker } from '../shared/domain.js';
+import { AUTHORS, MODES, WAIT_UNTIL, modelInput, toolRulesInput, workerToHubSchema, type Author, type HubToWorker } from '../shared/domain.js';
 import { BridgeError, type Bridge } from './bridge.js';
 import { handleMcp } from './mcp.js';
 
@@ -15,16 +15,26 @@ export type HubOptions = {
   workerToken: string;
   publicDir: string;
   pingMs?: number;
+  keepaliveMs?: number;
 };
 
 const MAX_BODY_BYTES = 1_000_000;
 const MAX_WAIT_SECONDS = 25;
+export const MAX_IDLE_WAIT_SECONDS = 3600;
 
 const createBody = z.object({
   cwd: z.string().min(1),
   mode: z.enum(MODES).default('default'),
   resume: z.string().min(1).optional(),
   worker: z.string().min(1).optional(),
+  model: modelInput.optional(),
+  allowedTools: toolRulesInput,
+  disallowedTools: toolRulesInput,
+});
+const waitQuery = z.object({
+  until: z.enum(WAIT_UNTIL).default('idle'),
+  timeout: z.coerce.number().min(0).max(MAX_IDLE_WAIT_SECONDS).default(300),
+  messageId: z.string().min(1).max(100).optional(),
 });
 const messageBody = z.object({ text: z.string().min(1), author: z.enum(AUTHORS).optional(), messageId: z.string().min(1).max(100).optional() });
 const permissionBody = z.object({ allow: z.boolean() });
@@ -86,8 +96,19 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
 type Route = {
   method: string;
   pattern: RegExp;
-  handle: (m: { bridge: Bridge; author: Author; params: string[]; url: URL; req: IncomingMessage }) => Promise<unknown> | unknown;
+  handle: (m: {
+    bridge: Bridge;
+    author: Author;
+    params: string[];
+    url: URL;
+    req: IncomingMessage;
+    res: ServerResponse;
+    signal: AbortSignal;
+    keepaliveMs: number;
+  }) => Promise<unknown> | unknown;
 };
+
+const STREAMED = Symbol('streamed');
 
 const ROUTES: Route[] = [
   { method: 'GET', pattern: /^\/api\/workers$/, handle: ({ bridge }) => bridge.listWorkers() },
@@ -103,7 +124,7 @@ const ROUTES: Route[] = [
     handle: ({ bridge, params }) => {
       const s = bridge.getSession(params[0]!);
       return {
-        ...bridge.listSessions().find((x) => x.id === s.id),
+        ...bridge.summary(s.id),
         queue: s.queue,
         pendingPermissions: s.pendingPermissions,
         turn: s.turn,
@@ -113,11 +134,27 @@ const ROUTES: Route[] = [
   {
     method: 'GET',
     pattern: /^\/api\/sessions\/([\w-]+)\/events$/,
-    handle: ({ bridge, params, url }) => {
+    handle: ({ bridge, params, url, signal }) => {
       const after = Number(url.searchParams.get('after') ?? 0) || 0;
       const wait = Math.min(Math.max(Number(url.searchParams.get('wait') ?? MAX_WAIT_SECONDS) || 0, 0), MAX_WAIT_SECONDS);
       const limit = Number(url.searchParams.get('limit') ?? 0) || undefined;
-      return bridge.events(params[0]!, after, wait * 1000, limit);
+      return bridge.events(params[0]!, after, wait * 1000, limit, signal);
+    },
+  },
+  {
+    method: 'GET',
+    pattern: /^\/api\/sessions\/([\w-]+)\/wait$/,
+    handle: async ({ bridge, params, url, res, signal, keepaliveMs }) => {
+      const q = parse(waitQuery, Object.fromEntries(url.searchParams));
+      bridge.getSession(params[0]!);
+      res.writeHead(200, { 'content-type': 'application/json', ...SECURITY_HEADERS });
+      const keepalive = setInterval(() => res.write(' '), keepaliveMs);
+      try {
+        res.end(JSON.stringify(await bridge.wait(params[0]!, q.until, q.timeout * 1000, q.messageId, signal)));
+      } finally {
+        clearInterval(keepalive);
+      }
+      return STREAMED;
     },
   },
   {
@@ -179,12 +216,24 @@ export function createHubServer(opts: HubOptions): http.Server {
         const route = ROUTES.find((r) => r.method === req.method && r.pattern.test(url.pathname));
         if (!route) return send(res, 404, { error: 'not found' });
         const params = url.pathname.match(route.pattern)!.slice(1);
-        const result = await route.handle({ bridge, author: author!, params, url, req });
-        send(res, 200, result ?? { ok: true });
+        const aborted = new AbortController();
+        res.on('close', () => aborted.abort());
+        const result = await route.handle({
+          bridge,
+          author: author!,
+          params,
+          url,
+          req,
+          res,
+          signal: aborted.signal,
+          keepaliveMs: opts.keepaliveMs ?? 20_000,
+        });
+        if (result !== STREAMED) send(res, 200, result ?? { ok: true });
       } catch (err) {
         if (err instanceof BridgeError) return send(res, err.status, { error: err.message });
         console.error(err);
         if (!res.headersSent) send(res, 500, { error: 'internal error' });
+        else res.end();
       }
     })();
   });
