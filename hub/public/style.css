@@ -29,7 +29,8 @@ main { display: flex; flex-direction: column; min-height: 0; }
 .bar > div:first-child { flex: 1; min-width: 0; }
 .bar select { width: auto; }
 .badge { font-size: .75rem; padding: .15rem .5rem; border-radius: 999px; background: var(--bg); }
-.badge.running { background: #fef3c7; }
+.badge.running, .badge.queued { background: #fef3c7; }
+.badge.waiting_permission { background: #fde2e1; }
 #transcript { flex: 1; overflow: auto; list-style: none; margin: 0; padding: 1rem; display: flex; flex-direction: column; gap: .5rem; }
 .msg { padding: .6rem .8rem; border-radius: 8px; border: 1px solid var(--line); max-width: 52rem; }
 .msg .who { font-size: .75rem; font-weight: 600; color: var(--muted); margin-bottom: .2rem; display: flex; gap: .5rem; }
