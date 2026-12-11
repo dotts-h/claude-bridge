@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import fs from 'node:fs';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
@@ -7,7 +8,7 @@ import { tempDir } from './helpers.js';
 const run = promisify(execFile);
 
 it.runIf(process.platform === 'win32')('prints the Task Scheduler XML on a dry run without registering anything', { timeout: 60_000 }, async () => {
-  const dir = tempDir();
+  const dir = fs.realpathSync.native(tempDir());
   const ps = (...args: string[]) =>
     run('powershell.exe', ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'scripts/install-worker.ps1', ...args]);
   const { stdout } = await ps('-TaskName', 'ClaudeBridgeDryRunTest', '-WorkDir', dir, '-DryRun');

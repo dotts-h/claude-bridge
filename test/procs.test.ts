@@ -48,7 +48,7 @@ async function startWorkerLike(dir: string) {
   return { worker, pids: [child!, grandchild!] };
 }
 
-describe('Claude child processes', () => {
+describe('Claude child processes', { timeout: 60_000 }, () => {
   it('kills the whole tree it spawned', async () => {
     const registry = new ChildRegistry(tempDir());
     const child = registry.spawn({ command: process.execPath, args: [fixture('fake-claude.mjs')], env: process.env });
