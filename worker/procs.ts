@@ -53,9 +53,16 @@ async function listProcessesAsync(): Promise<ProcInfo[]> {
   return parseProcessList(stdout);
 }
 
+const imageName = (name: string) => name.toLowerCase().replace(/\.exe$/, '');
+
 function sameProcess(rec: ProcRecord, live: ProcInfo | undefined): boolean {
-  if (!live || live.name.toLowerCase() !== rec.name.toLowerCase()) return false;
+  if (!live || imageName(live.name) !== imageName(rec.name)) return false;
   return rec.start === '' || rec.start === live.start;
+}
+
+function startedAfter(child: ProcInfo, parent: ProcInfo | undefined): boolean {
+  if (process.platform !== 'win32' || !parent || !/^\d+$/.test(child.start) || !/^\d+$/.test(parent.start)) return true;
+  return BigInt(child.start) >= BigInt(parent.start);
 }
 
 function killTree(pid: number): void {
@@ -87,7 +94,7 @@ function readRegistry(file: string): RegistryFile | undefined {
   }
 }
 
-export function cleanStale(dir: string, log: (line: string) => void, skipOwnerPid = process.pid): number {
+export function cleanStale(dir: string, log: (line: string) => void): number {
   if (!fs.existsSync(dir)) return 0;
   const files = fs.readdirSync(dir).filter((f) => f.startsWith(FILE_PREFIX) && f.endsWith('.json'));
   if (files.length === 0) return 0;
@@ -97,7 +104,6 @@ export function cleanStale(dir: string, log: (line: string) => void, skipOwnerPi
   for (const f of files) {
     const file = path.join(dir, f);
     const reg = readRegistry(file);
-    if (reg?.owner.pid === skipOwnerPid) continue;
     if (reg && sameProcess(reg.owner, byPid.get(reg.owner.pid))) continue;
     const n = reg ? killRecorded(reg.procs, live) : 0;
     if (n > 0) log(`killed ${n} Claude process(es) left by worker pid ${reg!.owner.pid}`);
@@ -174,7 +180,7 @@ export class ChildRegistry {
     while (stack.length > 0) {
       const { pid, root } = stack.pop()!;
       for (const c of children.get(pid) ?? []) {
-        if (this.roots.has(c.pid) || this.descendants.has(c.pid)) continue;
+        if (this.roots.has(c.pid) || this.descendants.has(c.pid) || !startedAfter(c, byPid.get(pid))) continue;
         this.descendants.set(c.pid, { pid: c.pid, start: c.start, name: c.name, root });
         stack.push({ pid: c.pid, root });
       }

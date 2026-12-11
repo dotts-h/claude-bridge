@@ -84,7 +84,7 @@ function init() {
     console.log(`wrote ${envFile}`);
   }
   if (!fs.existsSync(configFile)) {
-    const port = readEnv().HUB_PORT;
+    const port = readEnv().HUB_PORT || 8787;
     const config = {
       hubUrl: `ws://127.0.0.1:${port}`,
       workerId: 'local',
@@ -163,7 +163,13 @@ async function stop() {
       kill(rec.pid);
       const deadline = Date.now() + 5000;
       while (Date.now() < deadline && running(name, listProcesses())) await new Promise((r) => setTimeout(r, 200));
-      if (running(name, listProcesses())) process.kill(rec.pid, 'SIGKILL');
+      if (running(name, listProcesses())) {
+        try {
+          process.kill(rec.pid, 'SIGKILL');
+        } catch {
+          console.log(`${name} exited before SIGKILL`);
+        }
+      }
       console.log(`${name} stopped (pid ${rec.pid})`);
     } else {
       console.log(`${name} not running`);

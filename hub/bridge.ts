@@ -15,6 +15,7 @@ import {
   type SessionPolicy,
   type SessionState,
   type SessionStatus,
+  type TurnOutcome,
   type WaitUntil,
   type WorkerCaps,
   type WorkerToHub,
@@ -62,6 +63,10 @@ export type CreateSessionInput = {
   allowedTools?: string[];
   disallowedTools?: string[];
 };
+
+export type MessageOutcome = { messageId: string; outcome: TurnOutcome | 'cancelled' | 'pending'; detail?: string };
+
+export type WaitResult = SessionSummary & { reached: boolean; message?: MessageOutcome };
 
 export type BridgeOptions = { botCanApprove?: boolean };
 
@@ -175,14 +180,15 @@ export class Bridge {
     return pick();
   }
 
-  async wait(
-    id: string,
-    until: WaitUntil,
-    timeoutMs: number,
-    messageId?: string,
-    signal?: AbortSignal,
-  ): Promise<SessionSummary & { reached: boolean }> {
-    this.getSession(id);
+  wait(id: string, until: WaitUntil, timeoutMs: number, messageId?: string, signal?: AbortSignal): Promise<WaitResult> {
+    const s = this.getSession(id);
+    if (messageId !== undefined && !s.messageIds.has(messageId)) {
+      throw new BridgeError(404, 'no such message in this session');
+    }
+    return this.waitFor(id, until, timeoutMs, messageId, signal);
+  }
+
+  private async waitFor(id: string, until: WaitUntil, timeoutMs: number, messageId?: string, signal?: AbortSignal): Promise<WaitResult> {
     const deadline = Date.now() + timeoutMs;
     const reached = () => {
       const s = this.getSession(id);
@@ -191,7 +197,17 @@ export class Bridge {
     while (!reached() && Date.now() < deadline && !signal?.aborted) {
       await this.nextChange(id, deadline - Date.now(), signal);
     }
-    return { ...this.summary(id), reached: reached() };
+    return { ...this.summary(id), reached: reached(), message: messageId === undefined ? undefined : this.messageOutcome(id, messageId) };
+  }
+
+  private messageOutcome(id: string, messageId: string): MessageOutcome {
+    const log = this.logs.get(id)!;
+    for (let i = log.length - 1; i >= 0; i--) {
+      const e = log[i]!;
+      if (e.type === 'turn_ended' && e.messageId === messageId) return { messageId, outcome: e.outcome, detail: e.detail };
+      if (e.type === 'message_cancelled' && e.messageId === messageId) return { messageId, outcome: 'cancelled' };
+    }
+    return { messageId, outcome: 'pending' };
   }
 
   private nextChange(id: string, ms: number, signal?: AbortSignal): Promise<void> {

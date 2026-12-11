@@ -39,7 +39,7 @@ if [ "$dry_run" = 1 ]; then
 fi
 
 [ -n "$node" ] || { echo "node is not on PATH" >&2; exit 1; }
-if [ -n "${ANTHROPIC_API_KEY+x}" ] || launchctl getenv ANTHROPIC_API_KEY >/dev/null 2>&1; then
+if [ -n "${ANTHROPIC_API_KEY+x}" ] || [ -n "$(launchctl getenv ANTHROPIC_API_KEY 2>/dev/null)" ]; then
   echo "ANTHROPIC_API_KEY is set. Remove it first; the worker refuses to run with it." >&2
   exit 1
 fi
@@ -59,6 +59,10 @@ if [ -f "$dest" ] && cmp -s "$tmp" "$dest" && launchctl print "$domain/$label" >
 fi
 mkdir -p "$(dirname "$dest")"
 launchctl bootout "$domain/$label" 2>/dev/null || true
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+  launchctl print "$domain/$label" >/dev/null 2>&1 || break
+  sleep 1
+done
 mv "$tmp" "$dest"
 launchctl bootstrap "$domain" "$dest"
 echo "Installed and started $label. Log: $work_dir/worker.log. Check it with: scripts/status-worker-macos.sh"

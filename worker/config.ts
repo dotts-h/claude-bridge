@@ -27,7 +27,7 @@ const configSchema = z.object({
   maxMode: z.enum(MODES).default('acceptEdits'),
   permissionTimeoutSec: z.number().int().positive().default(600),
   allowedModels: z.array(z.string().min(1)).optional(),
-  maxAllowedTools: z.array(z.string().regex(TOOL_RULE)).default([]),
+  maxAllowedTools: z.array(z.union([z.literal('*'), z.string().regex(TOOL_RULE)])).default([]),
   disallowedTools: z.array(z.string().regex(TOOL_RULE)).default([]),
 });
 

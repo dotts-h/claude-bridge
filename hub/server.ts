@@ -146,11 +146,11 @@ const ROUTES: Route[] = [
     pattern: /^\/api\/sessions\/([\w-]+)\/wait$/,
     handle: async ({ bridge, params, url, res, signal, keepaliveMs }) => {
       const q = parse(waitQuery, Object.fromEntries(url.searchParams));
-      bridge.getSession(params[0]!);
+      const result = bridge.wait(params[0]!, q.until, q.timeout * 1000, q.messageId, signal);
       res.writeHead(200, { 'content-type': 'application/json', ...SECURITY_HEADERS });
       const keepalive = setInterval(() => res.write(' '), keepaliveMs);
       try {
-        res.end(JSON.stringify(await bridge.wait(params[0]!, q.until, q.timeout * 1000, q.messageId, signal)));
+        res.end(JSON.stringify(await result));
       } finally {
         clearInterval(keepalive);
       }

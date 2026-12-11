@@ -179,7 +179,30 @@ describe('wait until idle', () => {
     const { messageId } = (await send(id, 'later')).body;
     const waiting = api(hub.url, BOT, 'GET', `/api/sessions/${id}/wait?messageId=${messageId}&timeout=10`);
     release.open();
-    expect((await waiting).body).toMatchObject({ reached: true, lastTurn: { messageId } });
+    expect((await waiting).body).toMatchObject({ reached: true, lastTurn: { messageId }, message: { messageId, outcome: 'success' } });
+  });
+
+  it('returns for a given message once it ran, even while later messages wait, and reports a cancel', async () => {
+    const { id } = await setup();
+    const first = (await send(id, 'slow')).body.messageId;
+    const second = (await send(id, 'hang')).body.messageId;
+    const third = (await send(id, 'third')).body.messageId;
+    const waitFirst = api(hub.url, BOT, 'GET', `/api/sessions/${id}/wait?messageId=${first}&timeout=10`);
+    release.open();
+    expect((await waitFirst).body).toMatchObject({ reached: true, status: 'running', message: { messageId: first, outcome: 'success' } });
+    await api(hub.url, HUMAN, 'POST', `/api/sessions/${id}/interrupt`);
+    const third_ = await api(hub.url, BOT, 'GET', `/api/sessions/${id}/wait?messageId=${third}&timeout=10`);
+    expect(third_.body).toMatchObject({ reached: true, message: { messageId: third, outcome: 'cancelled' } });
+    const second_ = await api(hub.url, BOT, 'GET', `/api/sessions/${id}/wait?messageId=${second}&timeout=10`);
+    expect(second_.body).toMatchObject({ reached: true, message: { messageId: second, outcome: 'interrupted' } });
+    expect((await api(hub.url, BOT, 'GET', `/api/sessions/${id}/wait?messageId=nope&timeout=10`)).status).toBe(404);
+  });
+
+  it('runs the first allowed model when a session names none', async () => {
+    const { id } = await setup({}, { worker: { allowedModels: ['opus', 'sonnet'] } });
+    await send(id, 'hi');
+    await eventsUntil(hub.url, id, (es) => es.some((e) => e.type === 'turn_ended'));
+    expect(seen[0]?.model).toBe('opus');
   });
 
   it('keeps a long wait alive with whitespace before the JSON body', async () => {

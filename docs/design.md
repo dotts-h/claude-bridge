@@ -60,7 +60,7 @@ Interrupt stops the running turn and cancels every queued message (`message_canc
 
 ## Waiting for a session
 
-`GET /api/sessions/:id/wait` and the MCP tool `wait_idle` hold the request until `waitReached(state, until, workerOnline, messageId?)` is true or the timeout passes. `until=idle` means no running turn and an empty queue. `until=attention` also returns for a pending permission request and for a worker that went offline while work was running or queued, because nothing will change until a person acts. `messageId` makes the wait specific to one message, so a caller that waits before its message starts cannot see an earlier idle state.
+`GET /api/sessions/:id/wait` and the MCP tool `wait_idle` hold the request until `waitReached(state, until, workerOnline, messageId?)` is true or the timeout passes. `until=idle` means no running turn and an empty queue. `until=attention` also returns for a pending permission request and for a worker that went offline while work was running or queued, because nothing will change until a person acts. With `messageId` the wait ends when that message is neither queued nor running, whatever else is queued, and the result carries that message's own outcome from its `turn_ended` or `message_cancelled` event. A caller that waits before its message starts therefore cannot mistake an earlier idle state, or another message's result, for its own. An unknown `messageId` gets 404 before the wait starts.
 
 The wait reuses the per-session waiter set that the events long-poll uses. Every append wakes it, and so do a worker's `hello` and its disconnect, which change `workerOnline` without an event. A waiter is removed when the client disconnects. The REST route sends its headers at once and then a space every 20 seconds until the JSON body. JSON allows leading whitespace, and the bytes keep Node `fetch` (300-second header and body timeouts) and proxies from closing a wait of up to an hour.
 
@@ -116,4 +116,5 @@ No test starts Claude. The worker takes a `TurnRunner` function. Tests pass a fa
 - The working folder is where Claude starts, not a sandbox. Shell tools can reach other paths, so approve them with care.
 - The bot can create sessions in any mode up to `maxMode` and pre-approve tools up to `maxAllowedTools`. A prompt-injected bot can grant itself that much without a person.
 - Event fields are clipped at 16,000 characters, so the event log is a record for watching a run, not a full audit trail. Claude Code's own transcript has the full text.
-- A Claude process started in the gap between spawn and its first process snapshot (well under a second) is recorded without a start time and matched by name only.
+- A Claude process is recorded without a start time until its first process snapshot, which takes one to a few seconds on Windows (a PowerShell CIM query). In that window it is matched by image name only.
+- On Windows a process's parent id is not cleared when the parent exits, so the descendant walk accepts a child only if it started after its parent. Otherwise a reused pid could pull an unrelated process into the tree.

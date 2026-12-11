@@ -121,7 +121,7 @@ export function waitReached(s: SessionState, until: WaitUntil, workerOnline: boo
   if (until === 'attention' && (status === 'waiting_permission' || (!workerOnline && status !== 'idle'))) return true;
   if (messageId === undefined) return status === 'idle';
   const pending = s.queue.some((m) => m.messageId === messageId) || (s.turn.kind === 'running' && s.turn.messageId === messageId);
-  return s.messageIds.has(messageId) && !pending && status === 'idle';
+  return s.messageIds.has(messageId) && !pending;
 }
 
 const LAST_TEXT_CHARS = 500;
@@ -156,6 +156,7 @@ export function reduce(state: SessionState | undefined, event: BridgeEvent): Ses
     case 'message_started':
       s.queue = s.queue.filter((m) => m.messageId !== event.messageId);
       s.turn = { kind: 'running', messageId: event.messageId, startedAt: event.at, toolCalls: 0 };
+      s.lastText = undefined;
       break;
     case 'message_cancelled':
       s.queue = s.queue.filter((m) => m.messageId !== event.messageId);

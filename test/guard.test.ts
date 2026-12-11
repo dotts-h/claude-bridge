@@ -38,6 +38,13 @@ describe('tool call guard', () => {
     expect(check('Bash', { command: 'npm test && git status' })).toBeUndefined();
   });
 
+  it('checks a search with no path in its cwd, and absolute paths passed to any other tool', () => {
+    expect(check('Grep', { pattern: 'x' }, base)).toMatch(/deny list/);
+    expect(check('Grep', { pattern: 'x' })).toBeUndefined();
+    expect(check('mcp__fs__read_file', { path: path.join(game, 'x.lua') })).toMatch(/argument path/);
+    expect(check('mcp__fs__read_file', { path: path.join(work, 'x.lua'), note: 'hello' })).toBeUndefined();
+  });
+
   it('keeps Claude from rewriting its own settings files', () => {
     expect(check('Write', { file_path: path.join(work, '.claude', 'settings.local.json') })).toMatch(/settings/);
     expect(check('Bash', { command: 'echo {} > .claude/settings.json' })).toMatch(/settings/);

@@ -149,7 +149,11 @@ export class WorkerClient {
       if (problem) throw new Error(problem);
       const cwd = resolveAllowedCwd(cmd.cwd, this.config);
       result = await this.runner({
-        cmd: { ...cmd, disallowedTools: [...new Set([...cmd.disallowedTools, ...this.config.disallowedTools])] },
+        cmd: {
+          ...cmd,
+          model: cmd.model ?? this.config.allowedModels?.[0],
+          disallowedTools: [...new Set([...cmd.disallowedTools, ...this.config.disallowedTools])],
+        },
         cwd,
         deniedRoots: this.config.deniedRoots,
         emit,

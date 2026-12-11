@@ -16,7 +16,7 @@ Only one message runs at a time. A message that arrives while Claude is busy wai
 - The worker refuses to start if `ANTHROPIC_API_KEY` is set. Claude runs on the logged-in subscription only, and the worker removes its own tokens from the environment Claude sees.
 - The worker runs Claude only in folders under `allowedRoots` that are neither inside nor above a folder in `deniedRoots`, after resolving symlinks and junctions. The working folder is where Claude starts, not a sandbox: in `acceptEdits` mode Claude can still ask to run shell commands, which you approve or deny.
 - The worker caps the permission mode at `maxMode` (default `acceptEdits`), the model at `allowedModels`, and the tool rules a session may pre-approve at `maxAllowedTools` (default none). The hub and the worker both reject a session that asks for more.
-- Every tool call, in every mode including `bypassPermissions`, passes a check in the worker before it runs. The worker logs the call. It denies file tools whose path is inside a `deniedRoots` folder (after resolving links, also for files that do not exist yet), searches rooted above one, shell commands that run in or above one or name a path inside one, and any change to `.claude/settings.json` or `.claude/settings.local.json`. The check fails closed. The command scan is a tripwire, not a boundary: `cd ..\..`, `~`, environment variables, or a script Claude writes and then runs get past it. To keep Claude out of a folder for certain, deny the worker's Windows user access to it, or run the worker as a separate user.
+- Every tool call, in every mode including `bypassPermissions`, passes a check in the worker before it runs. The worker logs the call. It denies file tools whose path is inside a `deniedRoots` folder (after resolving links, also for files that do not exist yet), searches rooted above one, shell commands that run in or above one or name a path inside one, and any change to `.claude/settings.json` or `.claude/settings.local.json`. For any other tool, MCP tools included, it checks the arguments that look like absolute paths. The check fails closed. The command scan is a tripwire, not a boundary: `cd ..\..`, `~`, environment variables, a network path such as `\\<this-pc>\D$`, or a script Claude writes and then runs get past it. To keep Claude out of a folder for certain, deny the worker's Windows user access to it, or run the worker as a separate user.
 - Allow rules in your own `~/.claude/settings.json` and in a project's `.claude/settings*.json` also pre-approve tools, on top of a session's `allowedTools`.
 - The hub listens on `127.0.0.1` outside Docker. In Docker, the compose file publishes the port on `127.0.0.1` only, and Tailscale exposes it to the tailnet. Never use Tailscale Funnel or a public port for the hub.
 
@@ -106,7 +106,7 @@ This writes `~/Library/LaunchAgents/com.claude-bridge.worker.plist` from `script
 | `allowedRoots` | | Folders a session may start in |
 | `deniedRoots` | `[]` | Folders no session may start in or above, and that tool calls may not touch |
 | `maxMode` | `acceptEdits` | Highest permission mode a session may use |
-| `allowedModels` | any | Model names a session may ask for, compared exactly, for example `["opus", "sonnet"]` |
+| `allowedModels` | any | Model names a session may ask for, compared exactly, for example `["opus", "sonnet"]`. A session that names no model runs the first one |
 | `maxAllowedTools` | `[]` | Tool rules a session may pre-approve. `Bash` covers `Bash(npm test:*)`, `mcp__server` covers that server's tools, `*` covers everything |
 | `disallowedTools` | `[]` | Tool rules removed from every session, for example `mcp__claude_ai_Gmail` |
 | `permissionTimeoutSec` | `600` | How long a permission request waits for an answer before it is denied |
@@ -124,6 +124,8 @@ curl -s -H "authorization: Bearer $TOKEN" -H 'content-type: application/json' "$
   "disallowedTools": ["WebFetch"]
 }'
 ```
+
+Pre-approving a build or test command together with `Edit` or `Write` amounts to pre-approving any shell command, because Claude can edit what the command runs (a `package.json` script, a git hook). The list keeps an honest run on track and stops tools it does not need; the Windows account the worker runs as is the boundary.
 
 The worker must allow it: `maxMode` at least `default`, `opus` in `allowedModels` (or no `allowedModels`), and `maxAllowedTools` covering each rule, for example `["Read", "Edit", "Write", "Glob", "Grep", "Bash"]`. Send the brief, then wait for it to finish without polling:
 
@@ -143,7 +145,7 @@ Every request needs `Authorization: Bearer <token>`. A missing or wrong token ge
 | `GET /api/sessions` | | Sessions, newest first, with `status`, `queued`, `pendingPermissions`, `lastTurn` and `reportedModel` |
 | `POST /api/sessions` | `{ "cwd", "mode"?, "model"?, "allowedTools"?, "disallowedTools"?, "resume"?, "worker"? }` | The new session. `resume` takes a Claude Code session id |
 | `GET /api/sessions/:id` | | The session with its `queue`, `pendingPermissions` and progress |
-| `GET /api/sessions/:id/wait?until=idle\|attention&timeout=S&messageId=M` | | Waits up to `S` seconds (default 300, max 3600) for the session to be idle, then returns it with `reached`. `messageId` waits for that message's turn to end |
+| `GET /api/sessions/:id/wait?until=idle\|attention&timeout=S&messageId=M` | | Waits up to `S` seconds (default 300, max 3600) for the session to be idle, then returns it with `reached`. With `messageId` it waits only until that message has run or was cancelled, and `message.outcome` is `success`, `error`, `interrupted` or `cancelled`. `404` for an unknown session or message |
 | `GET /api/sessions/:id/events?after=N&wait=S&limit=L` | | Events with `seq > N`. Waits up to `S` seconds (max 25) when there are none |
 | `POST /api/sessions/:id/messages` | `{ "text", "author"?, "messageId"? }` | `{ messageId, queued }`. Reusing a `messageId` makes a retry safe. `author` must match the token |
 | `POST /api/sessions/:id/interrupt` | | Stops the running turn and cancels queued messages |

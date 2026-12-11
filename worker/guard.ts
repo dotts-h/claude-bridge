@@ -23,6 +23,7 @@ const SETTINGS_MENTION = /\.claude[\\/]+settings/i;
 const WINDOWS_PATH = /[A-Za-z]:[\\/][^\s"'`;|&<>]*/g;
 const ROOTED_PATH = /(?<![\w.~:$%-])[\\/]{1,2}[^\s"'`;|&<>]+/g;
 const QUOTED = /"([^"]+)"|'([^']+)'/g;
+const ABSOLUTE = /^([A-Za-z]:)?[\\/]/;
 
 export type GuardInput = { toolName: string; input: unknown; cwd: string; deniedRoots: string[]; platform?: NodeJS.Platform };
 
@@ -38,7 +39,7 @@ export function toolCallViolation({ toolName, input, cwd, deniedRoots, platform 
   const rule = FILE_TOOLS[toolName];
   if (rule) {
     for (const f of rule.fields) {
-      const raw = fields[f];
+      const raw = f === 'path' && rule.reach === 'tree' && !fields.path ? cwd : fields[f];
       if (typeof raw !== 'string' || raw === '') continue;
       const value = f === 'pattern' ? globBase(raw) : raw;
       if (value === '') continue;
@@ -60,6 +61,13 @@ export function toolCallViolation({ toolName, input, cwd, deniedRoots, platform 
       const d = hit(raw, 'target');
       if (d) return `${toolName} command refers to ${raw}, inside the worker's deny list (${d})`;
     }
+    return undefined;
+  }
+
+  for (const [key, raw] of Object.entries(fields)) {
+    if (typeof raw !== 'string' || !ABSOLUTE.test(raw)) continue;
+    const d = hit(raw, 'target');
+    if (d) return `${toolName} argument ${key} (${raw}) is inside the worker's deny list (${d})`;
   }
   return undefined;
 }
@@ -68,7 +76,7 @@ export function commandPaths(command: string): string[] {
   const found = new Set<string>();
   for (const m of command.matchAll(QUOTED)) {
     const q = (m[1] ?? m[2])!;
-    if (/^([A-Za-z]:)?[\\/]/.test(q)) found.add(q);
+    if (ABSOLUTE.test(q)) found.add(q);
   }
   for (const m of command.matchAll(WINDOWS_PATH)) found.add(m[0]);
   for (const m of command.matchAll(ROOTED_PATH)) found.add(m[0]);
