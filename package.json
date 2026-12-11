@@ -10,10 +10,11 @@
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . && tsc --noEmit",
+    "pretest": "npm run build",
     "test": "vitest run",
     "hub": "node dist/hub/main.js",
     "worker": "node dist/worker/main.js",
-    "pretest": "npm run build"
+    "bridge": "node scripts/bridge.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

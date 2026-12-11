@@ -24,7 +24,6 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
-      - run: npm run build
       - name: Parse the worker PowerShell scripts
         if: runner.os == 'Windows'
         shell: pwsh
@@ -34,6 +33,20 @@ jobs:
             [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$null, [ref]$errors) | Out-Null
             if ($errors) { $errors | ForEach-Object { Write-Error "$($f.Name): $_" }; exit 1 }
           }
+
+  launchd:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the macOS scripts parse
+        run: for f in scripts/*.sh; do bash -n "$f"; done
+      - name: Render the LaunchAgent and lint it
+        run: |
+          scripts/install-worker-macos.sh --dry-run --work-dir "/tmp/claude bridge & <test>" > worker.plist
+          plutil -lint worker.plist
+          test "$(plutil -extract WorkingDirectory raw worker.plist)" = "/tmp/claude bridge & <test>"
+          test "$(plutil -extract KeepAlive.SuccessfulExit raw worker.plist)" = false
+          cat worker.plist
 
   docker:
     runs-on: ubuntu-latest
